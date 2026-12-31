@@ -1,6 +1,9 @@
 package protocol
 
-import "github.com/dufferx/damas-ssh/internal/game"
+import (
+	"github.com/dufferx/damas-ssh/internal/ai"
+	"github.com/dufferx/damas-ssh/internal/game"
+)
 
 // PlayerAction is sent from a client's TUI to the server.
 type PlayerAction interface {
@@ -13,6 +16,10 @@ type CreateGameAction struct {
 type JoinGameAction struct{ Code string }
 type QuickMatchAction struct {
 	Variant game.Variant
+}
+type StartCPUGameAction struct {
+	Variant    game.Variant
+	Difficulty ai.Difficulty
 }
 type MovePieceAction struct {
 	From game.Coord
@@ -27,8 +34,9 @@ type LeaveLobbyAction struct{}
 
 func (CreateGameAction) isPlayerAction() {}
 func (JoinGameAction) isPlayerAction()   {}
-func (QuickMatchAction) isPlayerAction() {}
-func (MovePieceAction) isPlayerAction()  {}
+func (QuickMatchAction) isPlayerAction()   {}
+func (StartCPUGameAction) isPlayerAction() {}
+func (MovePieceAction) isPlayerAction()    {}
 func (HuffAction) isPlayerAction()       {}
 func (EndChainAction) isPlayerAction()   {}
 func (RematchAction) isPlayerAction()    {}

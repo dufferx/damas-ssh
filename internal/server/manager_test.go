@@ -2,7 +2,9 @@ package server
 
 import (
 	"testing"
+	"time"
 
+	"github.com/dufferx/damas-ssh/internal/ai"
 	"github.com/dufferx/damas-ssh/internal/game"
 	"github.com/dufferx/damas-ssh/internal/protocol"
 )
@@ -96,4 +98,71 @@ func TestServerHuffAction(t *testing.T) {
 	if l.Board.Turn != game.Player2 {
 		t.Fatalf("expected White to keep turn after huffing")
 	}
+}
+
+func TestCPUGameRepliesAndRematchSwapsSides(t *testing.T) {
+	m := NewManager()
+	m.CPUDelay = 5 * time.Millisecond
+	human := m.NewPlayer("dufferx")
+
+	m.HandleAction(human, protocol.StartCPUGameAction{
+		Variant:    game.VariantSpanish,
+		Difficulty: ai.DifficultyMedium,
+	})
+
+	l, role := human.getLobby()
+	if l == nil || !l.IsCPU || role != game.Player1 {
+		t.Fatalf("expected CPU lobby with human as Player1")
+	}
+
+	// Human makes opening move C3 -> D4; CPU should reply automatically and pass turn back to Player1.
+	m.HandleAction(human, protocol.MovePieceAction{
+		From: game.Coord{Row: 5, Col: 2},
+		To:   game.Coord{Row: 4, Col: 3},
+	})
+
+	deadline := time.Now().Add(2 * time.Second)
+	for time.Now().Before(deadline) {
+		l.mu.Lock()
+		moves := l.Board.MoveCount
+		turn := l.Board.Turn
+		l.mu.Unlock()
+		if moves >= 2 && turn == game.Player1 {
+			break
+		}
+		time.Sleep(15 * time.Millisecond)
+	}
+
+	l.mu.Lock()
+	if l.Board.MoveCount < 2 || l.Board.Turn != game.Player1 {
+		t.Fatalf("expected CPU to reply, got MoveCount=%d Turn=%v", l.Board.MoveCount, l.Board.Turn)
+	}
+	l.mu.Unlock()
+
+	// Rematch swaps sides: CPU becomes Player1 (Rojas) and opens automatically!
+	m.HandleAction(human, protocol.RematchAction{})
+
+	deadline = time.Now().Add(2 * time.Second)
+	for time.Now().Before(deadline) {
+		l.mu.Lock()
+		moves := l.Board.MoveCount
+		turn := l.Board.Turn
+		l.mu.Unlock()
+		if moves >= 1 && turn == game.Player2 {
+			break
+		}
+		time.Sleep(15 * time.Millisecond)
+	}
+
+	_, newRole := human.getLobby()
+	if newRole != game.Player2 {
+		t.Fatalf("expected human to swap to Player2 on CPU rematch, got %v", newRole)
+	}
+	l.mu.Lock()
+	if l.Board.MoveCount < 1 || l.Board.Turn != game.Player2 {
+		t.Fatalf("expected CPU to make opening move as Rojas after rematch, MoveCount=%d Turn=%v", l.Board.MoveCount, l.Board.Turn)
+	}
+	l.mu.Unlock()
+
+	m.Disconnect(human)
 }

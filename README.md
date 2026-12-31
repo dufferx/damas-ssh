@@ -1,12 +1,13 @@
 # Damas SSH
 
-Juego clásico de **Damas 8×8** (*Checkers / Damas Españolas e Inglesas*) multijugador en terminal servido directamente por **SSH**.
+Juego clásico de **Damas 8×8** (*Checkers / Damas Españolas e Inglesas*) en terminal para **2 jugadores por SSH** o **1 jugador contra la CPU**.
 
-Una sola persona levanta el servidor en su red local (o en un VPS) y el segundo jugador se conecta desde cualquier terminal (Linux, macOS o Windows) usando `ssh`, **sin instalar nada**.
+Una sola persona levanta el servidor en su red local (o en un VPS) y el segundo jugador se conecta desde cualquier terminal (Linux, macOS o Windows) usando `ssh`, **sin instalar nada**. También puedes jugar offline directo en tu terminal con `--solo`.
 
 ## Características
 
 - **Cero instalación para el rival:** se conecta con un solo comando `ssh`.
+- **Modo 1 jugador contra la CPU (Minimax + poda Alfa-Beta):** 3 niveles de dificultad (`Fácil`, `Medio` y `Difícil`), disponible tanto en el menú SSH como offline directo con `--solo`.
 - **Tablero ajedrezado 8×8 en TrueColor:** perspectiva propia rotada 180° para cada jugador (ambos ven sus fichas abajo avanzando hacia arriba).
 - **Dos variantes de reglas:** **Damas Españolas** (*dama voladora*) y **Damas Inglesas** (*dama corta*).
 - **Regla tradicional de "soplar" (*huffing*):** sin pistas ni bloqueos de captura obligatoria — si tu rival olvida comer, puedes soplarle la ficha antes de mover.
@@ -60,6 +61,19 @@ go install github.com/dufferx/damas-ssh@latest
 4. **Inicien la partida:**
    - **Con código:** Jugador 1 elige **Crear partida** y comparte el código de 4 caracteres; Jugador 2 elige **Unirse con código**.
    - **Partida rápida:** ambos eligen **Partida rápida** y el servidor los empareja automáticamente al instante.
+   - **Contra la CPU:** elige **Dificultad CPU** (`Fácil` / `Medio` / `Difícil`) y luego **Jugar contra CPU**.
+
+### Modo 1 jugador offline (sin SSH)
+
+Puedes jugar directamente contra la CPU en tu terminal sin levantar ningún servidor:
+
+```bash
+./damas-ssh --solo
+# o eligiendo dificultad y reglas iniciales:
+./damas-ssh --solo --dificultad dificil --reglas espanolas
+```
+
+*(Valores de `--dificultad`: `facil`, `medio`, `dificil`. Valores de `--reglas`: `espanolas`, `inglesas`.)*
 
 ---
 

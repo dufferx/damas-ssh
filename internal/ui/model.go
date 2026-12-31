@@ -11,6 +11,7 @@ import (
 	tea "github.com/charmbracelet/bubbletea"
 	"github.com/charmbracelet/lipgloss"
 
+	"github.com/dufferx/damas-ssh/internal/ai"
 	"github.com/dufferx/damas-ssh/internal/game"
 	"github.com/dufferx/damas-ssh/internal/protocol"
 )
@@ -62,8 +63,10 @@ type Model struct {
 	height int
 
 	// Menu state
+	soloMode   bool
 	menuCursor int
 	variant    game.Variant
+	difficulty ai.Difficulty
 	inputMode  bool
 	codeInput  textinput.Model
 	errText    string
@@ -109,9 +112,17 @@ func NewModel(playerName string, dispatch func(protocol.PlayerAction)) Model {
 		dispatch:   dispatch,
 		keys:       DefaultKeyMap(),
 		variant:    game.VariantSpanish,
+		difficulty: ai.DifficultyMedium,
 		codeInput:  ti,
 		cursor:     game.Coord{Row: 5, Col: 2},
 	}
+}
+
+// ConfigureSolo configures the model for offline single-player mode (--solo).
+func (m *Model) ConfigureSolo(diff ai.Difficulty, variant game.Variant) {
+	m.soloMode = true
+	m.difficulty = diff
+	m.variant = variant
 }
 
 func (m *Model) SetSize(w, h int) {
@@ -307,13 +318,28 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	return m, nil
 }
 
-func (m Model) menuItems() []string {
-	return []string{
-		"Crear partida",
-		"Unirse con código",
-		"Partida rápida",
-		fmt.Sprintf("Reglas: %s", m.variant.String()),
-		"Salir",
+type menuEntry struct {
+	id    string
+	label string
+}
+
+func (m Model) menuEntries() []menuEntry {
+	if m.soloMode {
+		return []menuEntry{
+			{id: "cpu", label: "Jugar contra CPU"},
+			{id: "difficulty", label: fmt.Sprintf("Dificultad CPU: %s", m.difficulty.String())},
+			{id: "variant", label: fmt.Sprintf("Reglas: %s", m.variant.String())},
+			{id: "quit", label: "Salir"},
+		}
+	}
+	return []menuEntry{
+		{id: "create", label: "Crear partida"},
+		{id: "join", label: "Unirse con código"},
+		{id: "quick", label: "Partida rápida"},
+		{id: "cpu", label: "Jugar contra CPU"},
+		{id: "difficulty", label: fmt.Sprintf("Dificultad CPU: %s", m.difficulty.String())},
+		{id: "variant", label: fmt.Sprintf("Reglas: %s", m.variant.String())},
+		{id: "quit", label: "Salir"},
 	}
 }
 
@@ -343,35 +369,52 @@ func (m Model) updateMenu(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 		return m, cmd
 	}
 
-	items := m.menuItems()
+	entries := m.menuEntries()
+	if m.menuCursor >= len(entries) {
+		m.menuCursor = len(entries) - 1
+	}
+	currentID := entries[m.menuCursor].id
+
 	switch {
 	case key.Matches(msg, m.keys.Up):
 		if m.menuCursor > 0 {
 			m.menuCursor--
 		}
 	case key.Matches(msg, m.keys.Down):
-		if m.menuCursor < len(items)-1 {
+		if m.menuCursor < len(entries)-1 {
 			m.menuCursor++
 		}
-	case key.Matches(msg, m.keys.Left), key.Matches(msg, m.keys.Right):
-		if m.menuCursor == 3 {
+	case key.Matches(msg, m.keys.Left):
+		if currentID == "variant" {
 			m.toggleVariant()
+		} else if currentID == "difficulty" {
+			m.difficulty = m.difficulty.Prev()
+		}
+	case key.Matches(msg, m.keys.Right):
+		if currentID == "variant" {
+			m.toggleVariant()
+		} else if currentID == "difficulty" {
+			m.difficulty = m.difficulty.Next()
 		}
 	case key.Matches(msg, m.keys.Select):
 		m.errText = ""
-		switch m.menuCursor {
-		case 0: // Crear partida
+		switch currentID {
+		case "create":
 			m.sendAction(protocol.CreateGameAction{Variant: m.variant})
-		case 1: // Unirse con código
+		case "join":
 			m.inputMode = true
 			m.codeInput.SetValue("")
 			m.codeInput.Focus()
 			return m, textinput.Blink
-		case 2: // Partida rápida
+		case "quick":
 			m.sendAction(protocol.QuickMatchAction{Variant: m.variant})
-		case 3: // Cambiar variante de reglas
+		case "cpu":
+			m.sendAction(protocol.StartCPUGameAction{Variant: m.variant, Difficulty: m.difficulty})
+		case "difficulty":
+			m.difficulty = m.difficulty.Next()
+		case "variant":
 			m.toggleVariant()
-		case 4: // Salir
+		case "quit":
 			return m, tea.Quit
 		}
 	case key.Matches(msg, m.keys.Quit):
@@ -646,7 +689,11 @@ func (m Model) viewMenu() string {
 		b.WriteString(titleStyle.Render("♛ DAMAS 8×8 SSH ♛"))
 	}
 	b.WriteString("\n\n")
-	b.WriteString(subtitleStyle.Render(fmt.Sprintf("Hola, %s — Damas clásicas 8×8 para 2 jugadores", m.playerName)))
+	if m.soloMode {
+		b.WriteString(subtitleStyle.Render(fmt.Sprintf("Hola, %s — Modo 1 jugador vs CPU", m.playerName)))
+	} else {
+		b.WriteString(subtitleStyle.Render(fmt.Sprintf("Hola, %s — Damas clásicas 8×8 (2 jugadores o vs CPU)", m.playerName)))
+	}
 	b.WriteString("\n\n")
 
 	if m.inputMode {
@@ -662,11 +709,11 @@ func (m Model) viewMenu() string {
 		return b.String()
 	}
 
-	for i, c := range m.menuItems() {
+	for i, e := range m.menuEntries() {
 		if i == m.menuCursor {
-			b.WriteString("  " + selectedStyle.Render("> "+c) + "\n")
+			b.WriteString("  " + selectedStyle.Render("> "+e.label) + "\n")
 		} else {
-			b.WriteString("    " + normalStyle.Render(c) + "\n")
+			b.WriteString("    " + normalStyle.Render(e.label) + "\n")
 		}
 	}
 
@@ -675,7 +722,7 @@ func (m Model) viewMenu() string {
 	}
 
 	b.WriteString("\n")
-	b.WriteString(helpStyle.Render("  ↑/↓ navegar   ←/→ cambiar reglas   enter elegir   q salir"))
+	b.WriteString(helpStyle.Render("  ↑/↓ navegar   ←/→ opciones   enter elegir   q salir"))
 	return b.String()
 }
 
@@ -738,9 +785,15 @@ func (m Model) viewPlaying() string {
 	if m.board.Variant == game.VariantEnglish {
 		shortVariant = "Inglesas"
 	}
-	b.WriteString(fmt.Sprintf("%s  vs  %s  │  Sala %s (%s)\n",
-		youTag, oppTag, m.roomCode, shortVariant,
-	))
+	if m.roomCode == "CPU" {
+		b.WriteString(fmt.Sprintf("%s  vs  %s  │  %s\n",
+			youTag, oppTag, shortVariant,
+		))
+	} else {
+		b.WriteString(fmt.Sprintf("%s  vs  %s  │  Sala %s (%s)\n",
+			youTag, oppTag, m.roomCode, shortVariant,
+		))
+	}
 
 	compact := m.height > 0 && m.height < 26
 	flashOn := m.flashFrames > 0 && m.flashFrames%2 == 0

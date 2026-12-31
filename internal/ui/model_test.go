@@ -5,6 +5,7 @@ import (
 	"testing"
 
 	tea "github.com/charmbracelet/bubbletea"
+	"github.com/dufferx/damas-ssh/internal/ai"
 	"github.com/dufferx/damas-ssh/internal/game"
 	"github.com/dufferx/damas-ssh/internal/protocol"
 )
@@ -171,5 +172,32 @@ func TestUIFlashAnimationTrailMarkersAndHistoryPanel(t *testing.T) {
 	view = m.View()
 	if !strings.Contains(view, "✕") || !strings.Contains(view, "D4→F6 ×1") {
 		t.Fatalf("expected capture marker ✕ and history entry D4→F6 ×1")
+	}
+}
+
+func TestUISoloModeMenuAndStartCPU(t *testing.T) {
+	var sent []protocol.PlayerAction
+	m := NewModel("dufferx", func(a protocol.PlayerAction) {
+		sent = append(sent, a)
+	})
+	m.ConfigureSolo(ai.DifficultyHard, game.VariantEnglish)
+
+	view := m.View()
+	if strings.Contains(view, "Crear partida") {
+		t.Fatal("solo menu must not show multiplayer Create Game option")
+	}
+	if !strings.Contains(view, "Jugar contra CPU") || !strings.Contains(view, "Difícil") {
+		t.Fatal("solo menu must show Jugar contra CPU and configured difficulty")
+	}
+
+	// Press Enter on first item ("Jugar contra CPU").
+	updated, _ := m.Update(tea.KeyMsg{Type: tea.KeyEnter})
+	_ = updated.(Model)
+	if len(sent) != 1 {
+		t.Fatalf("expected 1 action dispatched, got %d", len(sent))
+	}
+	act, ok := sent[0].(protocol.StartCPUGameAction)
+	if !ok || act.Difficulty != ai.DifficultyHard || act.Variant != game.VariantEnglish {
+		t.Fatalf("unexpected StartCPUGameAction: %#v", sent[0])
 	}
 }
